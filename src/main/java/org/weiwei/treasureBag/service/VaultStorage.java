@@ -58,7 +58,7 @@ final class VaultStorage {
     /**
      * 讀出來的倉庫（數量已加上還在等重試的部分）
      */
-    record Loaded(boolean enabled, Long space, Map<String, VaultRepository.Row> rows) {
+    record Loaded(boolean enabled, boolean collectAll, Long space, Map<String, VaultRepository.Row> rows) {
     }
 
     /**
@@ -92,7 +92,7 @@ final class VaultStorage {
                 waiting.forEach((material, amount) -> rows.merge(material, new VaultRepository.Row(material, amount, true),
                         (old, add) -> new VaultRepository.Row(material, old.amount() + add.amount(), old.autoCollect())));
             }
-            return new Loaded(account.enabled(), account.space(), rows);
+            return new Loaded(account.enabled(), account.collectAll(), account.space(), rows);
         });
     }
 
@@ -178,6 +178,13 @@ final class VaultStorage {
     CompletableFuture<Void> setEnabled(UUID owner, boolean enabled) {
         return BagStorage.enqueue(owner, () -> {
             repository.setEnabled(owner, enabled);
+            return null;
+        });
+    }
+
+    CompletableFuture<Void> setCollectAll(UUID owner, boolean collectAll) {
+        return BagStorage.enqueue(owner, () -> {
+            repository.setCollectAll(owner, collectAll);
             return null;
         });
     }

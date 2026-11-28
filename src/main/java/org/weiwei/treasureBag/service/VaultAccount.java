@@ -43,6 +43,8 @@ final class VaultAccount {
 
     boolean loaded;
     boolean enabled = true;
+    /** 收集時機：true＝挖到就收（身上有空位也收），只有礦物倉庫用 */
+    boolean collectAll;
     /** 管理員個別設定的容量；null 照 VIP 階級 */
     Long space;
     /** 照 VIP 階級的容量；-1 表示不知道（管理員看不在這台的玩家） */
@@ -109,6 +111,7 @@ final class VaultAccount {
         if (sentDuringLoad != null) sentDuringLoad.forEach((key, amount) -> add(key, amount, true));
         pending.forEach((key, amount) -> add(key, amount, true));
         enabled = result.enabled();
+        collectAll = result.collectAll();
         space = result.space();
         loaded = true;
     }

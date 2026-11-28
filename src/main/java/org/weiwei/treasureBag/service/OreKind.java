@@ -158,6 +158,20 @@ final class OreKind extends VaultKind {
     }
 
     @Override
+    boolean collectAllOption() {
+        return true;
+    }
+
+    /** Config.yml ORE.COMPRESS：原物品 → 方塊（9 個換 1 個）；沒寫的種類不能取出成方塊 */
+    @Override
+    ItemStack compressed(String key) {
+        var config = ConfigManager.getConfig();
+        String block = config == null ? null : config.getString("ORE.COMPRESS." + key);
+        Material material = block == null ? null : Material.matchMaterial(block);
+        return material == null || !material.isItem() ? null : new ItemStack(material);
+    }
+
+    @Override
     Map<String, Long> defaultSpace() {
         return DEFAULT_SPACE;
     }
@@ -180,7 +194,7 @@ final class OreKind extends VaultKind {
 
     @Override
     List<String> tabLore() {
-        return List.of("§7挖方塊時身上放不下的東西會收進來", "§7每個分流都是同一個倉庫");
+        return List.of("§7挖方塊時身上放不下的東西會收進來", "§7也可以設定成挖到就收", "§7每個分流都是同一個倉庫");
     }
 
     @Override
@@ -190,7 +204,7 @@ final class OreKind extends VaultKind {
 
     @Override
     List<String> toggleLore() {
-        return List.of("§7挖方塊時身上放不下的東西，", "§7清單裡有開自動收集的會收進倉庫");
+        return List.of("§7挖方塊時，清單裡有開自動收集的", "§7東西會收進倉庫");
     }
 
     @Override

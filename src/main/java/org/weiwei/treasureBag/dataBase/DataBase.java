@@ -11,6 +11,9 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
@@ -221,6 +224,7 @@ public class DataBase {
                         pstmt.execute();
                     }
                 }
+                addMissingColumns(conn);
             }
             logger.info("✅ 成功執行 " + resource);
             return true;
@@ -228,6 +232,38 @@ public class DataBase {
             logger.severe("❌ 執行 " + resource + " 失敗: " + e.getMessage());
             e.printStackTrace();
             return false;
+        }
+    }
+
+    /**
+     * 後來才加的欄位：表、欄位、型別（CREATE TABLE IF NOT EXISTS 不會改已經存在的表，舊庫要補）
+     */
+    private static final String[][] ADDED_COLUMNS = {
+            {"player_ore_setting", "collect_all", "INT NOT NULL DEFAULT 0"},
+            {"player_material_setting", "collect_all", "INT NOT NULL DEFAULT 0"},
+    };
+
+    /**
+     * 查不到才 ALTER TABLE（兩種資料庫同一句）；幾台同時開機都判斷沒有時，後到的會撞「欄位已存在」，再查一次有了就算成功
+     */
+    private static void addMissingColumns(Connection conn) throws SQLException {
+        for (String[] column : ADDED_COLUMNS) {
+            if (hasColumn(conn, column[0], column[1])) continue;
+            try (Statement statement = conn.createStatement()) {
+                statement.execute("ALTER TABLE " + column[0] + " ADD COLUMN " + column[1] + " " + column[2]);
+                logger.info("✅ 資料表 " + column[0] + " 補上欄位 " + column[1]);
+            } catch (SQLException e) {
+                // MySQL 1060／SQLite「duplicate column name」＝已經有了（別台剛補好，或欄位查詢沒查到）
+                boolean duplicate = e.getErrorCode() == 1060
+                        || String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT).contains("duplicate column");
+                if (!duplicate && !hasColumn(conn, column[0], column[1])) throw e;
+            }
+        }
+    }
+
+    private static boolean hasColumn(Connection conn, String table, String column) throws SQLException {
+        try (ResultSet resultSet = conn.getMetaData().getColumns(conn.getCatalog(), null, table, column)) {
+            return resultSet.next();
         }
     }
 

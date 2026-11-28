@@ -311,7 +311,8 @@ public final class VaultService {
     // ---------- 自動收集 ----------
 
     /**
-     * 挖方塊掉出來的東西（礦物倉庫）：身上放不下的部分（Config.yml ORE.ONLY_WHEN_FULL 關掉就是全部）收進倉庫
+     * 挖方塊掉出來的東西（礦物倉庫）：身上放不下的部分收進倉庫；
+     * 玩家設成挖到就收（collectAll）或 Config.yml ORE.ONLY_WHEN_FULL 關掉就是全部
      */
     public void collect(BlockDropItemEvent event) {
         Player player = event.getPlayer();
@@ -323,7 +324,7 @@ public final class VaultService {
         if (event.getItems().stream().noneMatch(drop -> collectable(account, drop.getItemStack()))) return;
         account.tierSpace = tierSpace(player);
 
-        InventoryRoom room = kind.onlyWhenFull() ? new InventoryRoom(player.getInventory()) : null;
+        InventoryRoom room = kind.onlyWhenFull() && !account.collectAll ? new InventoryRoom(player.getInventory()) : null;
         if (room != null) {
             // 不收的東西照原版會被撿起來，先扣掉它們要佔的空間，不然會以為要收的放得下、結果留在地上
             for (Item drop : event.getItems()) {
@@ -485,6 +486,7 @@ public final class VaultService {
                 case SHIFT_LEFT -> withdraw(player, view, key, true);
                 case RIGHT -> depositKind(player, view, key);
                 case SHIFT_RIGHT -> toggleAuto(player, view, key);
+                case SWAP_OFFHAND -> withdrawBlocks(player, view, key);
                 case DROP, CONTROL_DROP -> removeEntry(player, view, key);
                 default -> {
                 }
@@ -504,7 +506,8 @@ public final class VaultService {
         if (rawSlot == VaultMenu.DEPOSIT_SLOT) {
             depositAll(player, view);
         } else if (rawSlot == VaultMenu.TOGGLE_SLOT) {
-            toggleEnabled(player, view);
+            if (event.isRightClick() && kind.collectAllOption()) toggleCollectAll(player, view);
+            else toggleEnabled(player, view);
         } else if (rawSlot >= BagMenu.FIRST_TAB_SLOT && rawSlot < BagMenu.FIRST_TAB_SLOT + BagMenu.TAB_COUNT) {
             int page = rawSlot - BagMenu.FIRST_TAB_SLOT;
             if (page < BagMenu.maxPage(PlayerBagService.getMaxSlot(player))) {
@@ -529,22 +532,52 @@ public final class VaultService {
         Bukkit.getScheduler().runTask(Main.getInst(), () -> open(player));
     }
 
+    /**
+     * 左鍵取出一組、Shift＋左鍵取出到身上放滿
+     */
     private void withdraw(Player player, View view, String key, boolean fill) {
-        VaultAccount account = view.account;
-        VaultAccount.Entry entry = account.entries.get(key);
-        if (entry == null || entry.amount <= 0 || account.withdrawing) return;
+        VaultAccount.Entry entry = view.account.entries.get(key);
+        if (entry == null || entry.amount <= 0 || view.account.withdrawing) return;
 
         ItemStack sample = kind.create(key, 1);
         if (sample == null) {
             Message.sendPrefix(player, Message.MESSAGE__VAULT_ITEM_MISSING);
             return;
         }
+        withdraw(player, view, key, sample, 1, fill ? Integer.MAX_VALUE : sample.getMaxStackSize());
+    }
+
+    /**
+     * F：取出成方塊（9 個換 1 個，一次最多一組），只有 {@link VaultKind#compressed} 有寫的種類
+     */
+    private void withdrawBlocks(Player player, View view, String key) {
+        ItemStack block = kind.compressed(key);
+        VaultAccount.Entry entry = view.account.entries.get(key);
+        if (block == null || entry == null || entry.amount <= 0 || view.account.withdrawing) return;
+        if (entry.amount < WithdrawAmount.BLOCK_RATIO) {
+            Message.sendPrefix(player, Message.MESSAGE__ORE_COMPRESS_NOT_ENOUGH);
+            return;
+        }
+        withdraw(player, view, key, block, WithdrawAmount.BLOCK_RATIO, block.getMaxStackSize());
+    }
+
+    /**
+     * 取出：先扣、扣成功才給。交出來的是 sample（數量 1），一份扣 ratio 件；身上放不下的份數換回件數退回倉庫
+     *
+     * @param limit 這次最多幾份
+     */
+    private void withdraw(Player player, View view, String key, ItemStack sample, int ratio, int limit) {
+        VaultAccount account = view.account;
+        VaultAccount.Entry entry = account.entries.get(key);
+        if (entry == null || entry.amount <= 0 || account.withdrawing) return;
+
         int room = room(player.getInventory(), sample);
         if (room <= 0) {
             Message.sendPrefix(player, Message.MESSAGE__ORE_NO_ROOM);
             return;
         }
-        long want = Math.min(entry.amount, fill ? room : Math.min(room, sample.getMaxStackSize()));
+        long want = WithdrawAmount.units(entry.amount, ratio, room, limit) * ratio;
+        if (want <= 0) return;
 
         // 自動收集還沒送出的先送，資料庫才扣得到
         flush(account);
@@ -569,15 +602,19 @@ public final class VaultService {
 
                     VaultAccount.Entry current = account.entries.get(key);
                     if (current != null) current.amount = Math.max(0, current.amount - withdrawal.amount);
-                    long left = now == null ? withdrawal.amount : give(now, sample, withdrawal.amount);
-                    if (left > 0) giveBack(account, viewerId, viewerName, key, left);
+                    // 別台剛好取走一些時扣到的會比要的少，不一定是 ratio 的倍數；湊不滿一份的件數一起退回
+                    long units = withdrawal.amount / ratio;
+                    long notGiven = now == null ? units : give(now, sample, units);
+                    long back = withdrawal.amount - (units - notGiven) * ratio;
+                    if (back > 0) giveBack(account, viewerId, viewerName, key, back);
                     if (now != null) {
-                        long given = withdrawal.amount - left;
+                        long given = units - notGiven;
                         if (given > 0) {
                             now.playSound(now.getLocation(), Sound.ENTITY_ITEM_PICKUP, 0.6f, 1.0f);
-                            Message.sendPrefix(now, kind.withdrawn, given);
+                            if (ratio == 1) Message.sendPrefix(now, kind.withdrawn, given);
+                            else Message.sendPrefix(now, Message.MESSAGE__ORE_WITHDRAWN_BLOCKS, given, given * ratio);
                         }
-                        if (left > 0) Message.sendPrefix(now, Message.MESSAGE__ORE_NO_ROOM);
+                        if (notGiven > 0) Message.sendPrefix(now, Message.MESSAGE__ORE_NO_ROOM);
                     }
                     refreshViews(account);
                 }));
@@ -757,6 +794,22 @@ public final class VaultService {
             return null;
         });
         player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.2f);
+        refreshViews(account);
+    }
+
+    /**
+     * 自動收集按鈕右鍵：切換收集時機（滿了才收／挖到就收），只有 {@link VaultKind#collectAllOption} 的倉庫有
+     */
+    private void toggleCollectAll(Player player, View view) {
+        VaultAccount account = view.account;
+        account.collectAll = !account.collectAll;
+        boolean collectAll = account.collectAll;
+        storage.setCollectAll(account.owner, collectAll).exceptionally(error -> {
+            BagStorage.logSevere("無法更新" + kind.label + "收集時機: " + account.owner, error);
+            return null;
+        });
+        player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.2f);
+        Message.sendPrefix(player, collectAll ? Message.MESSAGE__ORE_COLLECT_ALL_ON : Message.MESSAGE__ORE_COLLECT_ALL_OFF);
         refreshViews(account);
     }
 

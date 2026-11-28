@@ -161,6 +161,20 @@ public abstract class VaultKind {
     abstract boolean defaultOnlyWhenFull();
 
     /**
+     * 有沒有「挖到就收」的個人設定（自動收集按鈕右鍵切換收集時機）
+     */
+    boolean collectAllOption() {
+        return false;
+    }
+
+    /**
+     * 取出成方塊（F 鍵）：這個鍵 9 個換 1 個的方塊（數量 1）；不能換回傳 null
+     */
+    ItemStack compressed(String key) {
+        return null;
+    }
+
+    /**
      * Config.yml 沒寫 SPACE 時的容量表（鍵對應權限 treasure-bag.&lt;鍵&gt;）
      */
     abstract Map<String, Long> defaultSpace();

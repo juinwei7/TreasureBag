@@ -14,7 +14,7 @@ import java.util.List;
 /**
  * 倉庫的畫面（礦物倉庫、副本素材倉庫共用）：跟背包同一張背景（U+E0A0），內容區每種物品一格、數量寫在說明裡
  * <p>
- * 控制列：45 一鍵存入、46 自動收集總開關、47～51 背包頁籤（點了回背包）、52 礦物倉庫分頁、53 副本素材分頁。
+ * 控制列：45 一鍵存入、46 自動收集總開關（礦物倉庫右鍵切換收集時機）、47～51 背包頁籤（點了回背包）、52 礦物倉庫分頁、53 副本素材分頁。
  * 目前這個倉庫的分頁說明裡寫容量與種類，多於 45 種時點它翻頁；點另一個倉庫的分頁切過去。
  */
 final class VaultMenu {
@@ -59,7 +59,7 @@ final class VaultMenu {
 
         if (!readOnly) {
             inventory.setItem(DEPOSIT_SLOT, ItemManage.createItem(Material.HOPPER, "§e一鍵存入", kind.depositLore(), CMD_BUTTON));
-            inventory.setItem(TOGGLE_SLOT, toggle(kind, account.enabled));
+            inventory.setItem(TOGGLE_SLOT, toggle(account));
             int bagPages = BagMenu.maxPage(PlayerBagService.getMaxSlot(viewer));
             for (int i = 0; i < BagMenu.TAB_COUNT; i++) {
                 inventory.setItem(BagMenu.FIRST_TAB_SLOT + i, BagMenu.plainTab(i, bagPages));
@@ -110,6 +110,7 @@ final class VaultMenu {
         }
         lore.add("§7種類 §f" + kinds);
         lore.add("§7自動收集 " + (account.enabled ? "§a開" : "§8關"));
+        if (kind.collectAllOption()) lore.add(timingLine(account.collectAll));
         int maxPage = maxPage(kinds);
         if (maxPage > 1) {
             lore.add("§7第 §f" + (page + 1) + "§7/§f" + maxPage + " §7頁");
@@ -141,6 +142,7 @@ final class VaultMenu {
             lore.add("§eShift＋左鍵 §7取出到身上放滿");
             lore.add("§e右鍵 §7存入身上所有這種物品");
             lore.add("§eShift＋右鍵 §7開關自動收集");
+            if (kind.compressed(key) != null) lore.add("§eF §7取出成方塊（9 個換 1 個）");
             if (entry.amount == 0) lore.add("§eQ §7從清單移除");
         }
         meta.setLore(lore);
@@ -162,10 +164,25 @@ final class VaultMenu {
         return item;
     }
 
-    private static ItemStack toggle(VaultKind kind, boolean enabled) {
+    private static String timingLine(boolean collectAll) {
+        return "§7收集時機 " + (collectAll ? "§a挖到就收" : "§f滿了才收");
+    }
+
+    private static ItemStack toggle(VaultAccount account) {
+        VaultKind kind = account.kind;
+        boolean enabled = account.enabled;
         List<String> lore = new ArrayList<>(kind.toggleLore());
+        if (kind.collectAllOption()) {
+            lore.add(timingLine(account.collectAll));
+            lore.add(account.collectAll ? "§7  身上有空位也直接收進來" : "§7  身上放不下的才收進來");
+        }
         lore.add("");
-        lore.add("§e點擊 §7" + (enabled ? "關掉" : "打開"));
+        if (kind.collectAllOption()) {
+            lore.add("§e左鍵 §7" + (enabled ? "關掉" : "打開") + "自動收集");
+            lore.add("§e右鍵 §7改成" + (account.collectAll ? "滿了才收" : "挖到就收"));
+        } else {
+            lore.add("§e點擊 §7" + (enabled ? "關掉" : "打開"));
+        }
         return enabled
                 ? ItemManage.createItem(Material.LIME_DYE, "§a自動收集：開", lore, kind.toggleCmd)
                 : ItemManage.createItem(Material.GRAY_DYE, "§7自動收集：關", lore, kind.toggleCmd);

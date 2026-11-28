@@ -59,7 +59,7 @@ public class VaultRepository {
      *
      * @param space 個別容量，null 表示用預設
      */
-    public record Account(boolean enabled, Long space, List<Row> rows) {
+    public record Account(boolean enabled, boolean collectAll, Long space, List<Row> rows) {
     }
 
     /**
@@ -102,15 +102,17 @@ public class VaultRepository {
 
     private Account read(Connection connection, UUID owner) throws SQLException {
         boolean enabled;
+        boolean collectAll;
         Long space;
         try (PreparedStatement statement = connection.prepareStatement(
-                "SELECT enabled, space FROM " + settingTable + " WHERE player_uuid = ?")) {
+                "SELECT enabled, space, collect_all FROM " + settingTable + " WHERE player_uuid = ?")) {
             statement.setString(1, owner.toString());
             try (ResultSet resultSet = statement.executeQuery()) {
                 if (!resultSet.next()) return null;
                 enabled = resultSet.getInt(1) != 0;
                 long value = resultSet.getLong(2);
                 space = resultSet.wasNull() ? null : value;
+                collectAll = resultSet.getInt(3) != 0;
             }
         }
 
@@ -124,7 +126,7 @@ public class VaultRepository {
                 }
             }
         }
-        return new Account(enabled, space, rows);
+        return new Account(enabled, collectAll, space, rows);
     }
 
     /**
@@ -328,6 +330,23 @@ public class VaultRepository {
             }
         } catch (SQLException e) {
             throw new IllegalStateException("無法更新倉庫開關 " + table + ": " + owner, e);
+        }
+    }
+
+    /**
+     * 收集時機：true＝挖到就收（身上有空位也收），false＝滿了才收
+     */
+    public void setCollectAll(UUID owner, boolean collectAll) {
+        try (Connection connection = connection()) {
+            ensureSetting(connection, owner);
+            try (PreparedStatement update = connection.prepareStatement(
+                    "UPDATE " + settingTable + " SET collect_all = ? WHERE player_uuid = ?")) {
+                update.setInt(1, collectAll ? 1 : 0);
+                update.setString(2, owner.toString());
+                update.executeUpdate();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("無法更新倉庫收集時機 " + table + ": " + owner, e);
         }
     }
 

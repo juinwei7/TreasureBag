@@ -61,12 +61,13 @@ CREATE TABLE IF NOT EXISTS `player_ore`
     PRIMARY KEY (player_uuid, material)
 );
 
--- player_ore_setting：礦物倉庫的總開關與個別容量（space 為 NULL 表示用 Config.yml 的預設）
+-- player_ore_setting：礦物倉庫的總開關與個別容量（space 為 NULL 表示用 Config.yml 的預設）、collect_all 1＝挖到就收（身上有空位也收）
 CREATE TABLE IF NOT EXISTS `player_ore_setting`
 (
     player_uuid    VARCHAR(64) NOT NULL PRIMARY KEY,
     enabled        INT         NOT NULL DEFAULT 1,
-    space          BIGINT
+    space          BIGINT,
+    collect_all    INT         NOT NULL DEFAULT 0
 );
 
 -- player_material：與 MySQL 版相同。副本素材倉庫（每人每種素材一列，material 放 MythicMobs 物品代號、amount 是件數），加減規則同 player_ore
@@ -84,7 +85,8 @@ CREATE TABLE IF NOT EXISTS `player_material_setting`
 (
     player_uuid    VARCHAR(64) NOT NULL PRIMARY KEY,
     enabled        INT         NOT NULL DEFAULT 1,
-    space          BIGINT
+    space          BIGINT,
+    collect_all    INT         NOT NULL DEFAULT 0
 );
 
 -- ore_import：已匯入的 ExtraStorage 資料檔（分流名稱＋檔案 MD5），同一份檔案只匯入一次；兩種倉庫開機補寫暫存檔的記號也記在這裡

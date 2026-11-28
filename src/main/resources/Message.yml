@@ -53,8 +53,6 @@ MESSAGE:
   ORE_FULL: '§c礦物倉庫滿了（§f{0}§c/§f{1}§c 件）'
   ORE_NO_ROOM: '§c身上放不下了，先騰出空間再取'
   ORE_WITHDRAWN: '§a從礦物倉庫取出 §f{0} §a個'
-  ORE_WITHDRAWN_BLOCKS: '§a從礦物倉庫取出 §f{0} §a個方塊（用掉 §f{1} §a個）'
-  ORE_COMPRESS_NOT_ENOUGH: '§c不到 9 個，換不成方塊'
   ORE_COLLECT_ALL_ON: '§a礦物倉庫改成挖到就收：身上有空位也直接收進倉庫'
   ORE_COLLECT_ALL_OFF: '§7礦物倉庫改回滿了才收：身上放不下的才收進倉庫'
   ORE_DEPOSITED: '§a存進礦物倉庫 §f{0} §a個'

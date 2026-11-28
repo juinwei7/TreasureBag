@@ -142,7 +142,6 @@ final class VaultMenu {
             lore.add("§eShift＋左鍵 §7取出到身上放滿");
             lore.add("§e右鍵 §7存入身上所有這種物品");
             lore.add("§eShift＋右鍵 §7開關自動收集");
-            if (kind.compressed(key) != null) lore.add("§eF §7取出成方塊（9 個換 1 個）");
             if (entry.amount == 0) lore.add("§eQ §7從清單移除");
         }
         meta.setLore(lore);

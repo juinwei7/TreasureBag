@@ -168,13 +168,6 @@ public abstract class VaultKind {
     }
 
     /**
-     * 取出成方塊（F 鍵）：這個鍵 9 個換 1 個的方塊（數量 1）；不能換回傳 null
-     */
-    ItemStack compressed(String key) {
-        return null;
-    }
-
-    /**
      * Config.yml 沒寫 SPACE 時的容量表（鍵對應權限 treasure-bag.&lt;鍵&gt;）
      */
     abstract Map<String, Long> defaultSpace();

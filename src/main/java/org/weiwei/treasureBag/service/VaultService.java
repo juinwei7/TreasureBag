@@ -486,7 +486,6 @@ public final class VaultService {
                 case SHIFT_LEFT -> withdraw(player, view, key, true);
                 case RIGHT -> depositKind(player, view, key);
                 case SHIFT_RIGHT -> toggleAuto(player, view, key);
-                case SWAP_OFFHAND -> withdrawBlocks(player, view, key);
                 case DROP, CONTROL_DROP -> removeEntry(player, view, key);
                 default -> {
                 }
@@ -532,52 +531,22 @@ public final class VaultService {
         Bukkit.getScheduler().runTask(Main.getInst(), () -> open(player));
     }
 
-    /**
-     * 左鍵取出一組、Shift＋左鍵取出到身上放滿
-     */
     private void withdraw(Player player, View view, String key, boolean fill) {
-        VaultAccount.Entry entry = view.account.entries.get(key);
-        if (entry == null || entry.amount <= 0 || view.account.withdrawing) return;
+        VaultAccount account = view.account;
+        VaultAccount.Entry entry = account.entries.get(key);
+        if (entry == null || entry.amount <= 0 || account.withdrawing) return;
 
         ItemStack sample = kind.create(key, 1);
         if (sample == null) {
             Message.sendPrefix(player, Message.MESSAGE__VAULT_ITEM_MISSING);
             return;
         }
-        withdraw(player, view, key, sample, 1, fill ? Integer.MAX_VALUE : sample.getMaxStackSize());
-    }
-
-    /**
-     * F：取出成方塊（9 個換 1 個，一次最多一組），只有 {@link VaultKind#compressed} 有寫的種類
-     */
-    private void withdrawBlocks(Player player, View view, String key) {
-        ItemStack block = kind.compressed(key);
-        VaultAccount.Entry entry = view.account.entries.get(key);
-        if (block == null || entry == null || entry.amount <= 0 || view.account.withdrawing) return;
-        if (entry.amount < WithdrawAmount.BLOCK_RATIO) {
-            Message.sendPrefix(player, Message.MESSAGE__ORE_COMPRESS_NOT_ENOUGH);
-            return;
-        }
-        withdraw(player, view, key, block, WithdrawAmount.BLOCK_RATIO, block.getMaxStackSize());
-    }
-
-    /**
-     * 取出：先扣、扣成功才給。交出來的是 sample（數量 1），一份扣 ratio 件；身上放不下的份數換回件數退回倉庫
-     *
-     * @param limit 這次最多幾份
-     */
-    private void withdraw(Player player, View view, String key, ItemStack sample, int ratio, int limit) {
-        VaultAccount account = view.account;
-        VaultAccount.Entry entry = account.entries.get(key);
-        if (entry == null || entry.amount <= 0 || account.withdrawing) return;
-
         int room = room(player.getInventory(), sample);
         if (room <= 0) {
             Message.sendPrefix(player, Message.MESSAGE__ORE_NO_ROOM);
             return;
         }
-        long want = WithdrawAmount.units(entry.amount, ratio, room, limit) * ratio;
-        if (want <= 0) return;
+        long want = Math.min(entry.amount, fill ? room : Math.min(room, sample.getMaxStackSize()));
 
         // 自動收集還沒送出的先送，資料庫才扣得到
         flush(account);
@@ -602,19 +571,15 @@ public final class VaultService {
 
                     VaultAccount.Entry current = account.entries.get(key);
                     if (current != null) current.amount = Math.max(0, current.amount - withdrawal.amount);
-                    // 別台剛好取走一些時扣到的會比要的少，不一定是 ratio 的倍數；湊不滿一份的件數一起退回
-                    long units = withdrawal.amount / ratio;
-                    long notGiven = now == null ? units : give(now, sample, units);
-                    long back = withdrawal.amount - (units - notGiven) * ratio;
-                    if (back > 0) giveBack(account, viewerId, viewerName, key, back);
+                    long left = now == null ? withdrawal.amount : give(now, sample, withdrawal.amount);
+                    if (left > 0) giveBack(account, viewerId, viewerName, key, left);
                     if (now != null) {
-                        long given = units - notGiven;
+                        long given = withdrawal.amount - left;
                         if (given > 0) {
                             now.playSound(now.getLocation(), Sound.ENTITY_ITEM_PICKUP, 0.6f, 1.0f);
-                            if (ratio == 1) Message.sendPrefix(now, kind.withdrawn, given);
-                            else Message.sendPrefix(now, Message.MESSAGE__ORE_WITHDRAWN_BLOCKS, given, given * ratio);
+                            Message.sendPrefix(now, kind.withdrawn, given);
                         }
-                        if (notGiven > 0) Message.sendPrefix(now, Message.MESSAGE__ORE_NO_ROOM);
+                        if (left > 0) Message.sendPrefix(now, Message.MESSAGE__ORE_NO_ROOM);
                     }
                     refreshViews(account);
                 }));

@@ -162,15 +162,6 @@ final class OreKind extends VaultKind {
         return true;
     }
 
-    /** Config.yml ORE.COMPRESS：原物品 → 方塊（9 個換 1 個）；沒寫的種類不能取出成方塊 */
-    @Override
-    ItemStack compressed(String key) {
-        var config = ConfigManager.getConfig();
-        String block = config == null ? null : config.getString("ORE.COMPRESS." + key);
-        Material material = block == null ? null : Material.matchMaterial(block);
-        return material == null || !material.isItem() ? null : new ItemStack(material);
-    }
-
     @Override
     Map<String, Long> defaultSpace() {
         return DEFAULT_SPACE;

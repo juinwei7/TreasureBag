@@ -21,8 +21,8 @@ import java.util.Set;
  * <p>
  * 只收 Config.yml MATERIAL.ITEMS 列的代號。存的是代號＋件數，取出時用 MythicMobs 照代號重新產生，
  * 所以拿出來的一定是最新版（說明改過的舊素材存進去再拿出來就是新的）。
- * 撿起地上的素材時整堆收進來（身上有空也收）：預設排法（MATERIAL.LAYOUT，副本一～四）裡的種類清單沒有也收、第一次收就加進清單；
- * 其他的（副本五～七）要玩家先自己放進來一次（點身上的素材、一鍵存入），之後才撿到就收。
+ * 撿起地上的素材時整堆收進來（身上有空也收）：預設排法（MATERIAL.LAYOUT，副本一～六）裡的種類清單沒有也收、第一次收就加進清單；
+ * 其他的（副本七）要玩家先自己放進來一次（點身上的素材、一鍵存入），之後才撿到就收。
  * 畫面固定兩頁、玩家可以搬位置（{@link VaultLayout}）。
  * 容量照 VIP 階級，一般玩家是 0（不能用；VIP 到期的還能取出）。
  */
@@ -40,12 +40,14 @@ final class MaterialKind extends VaultKind {
             "璃st璃焰炎火", "璃st霍斯濂圖", "璃st鎵邷金屬", "璃st澳拉辛骼", "璃st淵琳之靜", "璃st克魯穆之眼", "璃st撒托斯之心", "璃st境源晶", "璃st禁忌異章",
             "賽st電能晶體", "賽st機械之眼", "賽st詐欺撲克", "賽st幻象之遁", "賽st微型電漿光纖", "賽st魔幻量子撲克", "賽st源起之核",
             "熔st燼鐵礦", "熔st熔渣結晶", "熔st熔核");
-    /** Config.yml 沒寫 MATERIAL.LAYOUT 時的預設排法：一座副本一排，排內照小怪掉的 → 王掉的 → 頭目素材；只放副本Ⅰ～Ⅳ */
+    /** Config.yml 沒寫 MATERIAL.LAYOUT 時的預設排法：一座副本一排，排內照小怪掉的 → 王掉的 → 頭目素材；只放副本Ⅰ～ⅤⅠ（第一頁副本Ⅰ～Ⅴ、第二頁第一排副本ⅤⅠ） */
     private static final List<List<String>> DEFAULT_LAYOUT = List.of(
             List.of("st綠紋翡翠", "st獵翳石骨", "st紋麟角", "st嗜血珠", "st萬年木材", "st魔帝鳴骨"),
             List.of("冰st冰霜鍛鐵", "冰st寒冰骨骼", "冰st凍原冰晶", "冰st貝西晶體", "冰st靈獸永恆寒冰", "冰st雪神冰霜利爪", "冰st萬年寒冰", "冰st凜冬之心"),
             List.of("天st彩光羽翼", "天st天地符文", "天st謎姬之絲", "天st赤米汀球", "天st爾希米聖水", "天st光凌天寒石", "天st聖輝天石", "天st淨光聖羽"),
-            List.of("月st疾邯蝕磜", "月st玥鷙川杖", "月st駭爾石", "月st憂曜靡奧", "月st通翳钕鹉", "月st赫汝寒撤歧", "月st星敟盶垶梓", "月st赫隕晶石", "月st月藝燄心"));
+            List.of("月st疾邯蝕磜", "月st玥鷙川杖", "月st駭爾石", "月st憂曜靡奧", "月st通翳钕鹉", "月st赫汝寒撤歧", "月st星敟盶垶梓", "月st赫隕晶石", "月st月藝燄心"),
+            List.of("璃st璃焰炎火", "璃st霍斯濂圖", "璃st鎵邷金屬", "璃st澳拉辛骼", "璃st淵琳之靜", "璃st克魯穆之眼", "璃st撒托斯之心", "璃st境源晶", "璃st禁忌異章"),
+            List.of("賽st電能晶體", "賽st機械之眼", "賽st詐欺撲克", "賽st幻象之遁", "賽st微型電漿光纖", "賽st魔幻量子撲克", "賽st源起之核"));
     /** 預設排法最多幾排（兩頁） */
     private static final int MAX_LAYOUT_ROWS = VaultLayout.SIZE / VaultLayout.ROW;
 
@@ -201,7 +203,7 @@ final class MaterialKind extends VaultKind {
 
     // ---------- 規則 ----------
 
-    /** 預設排法裡的（副本一～四）清單沒有也收；其他的要玩家先放進來一次 */
+    /** 預設排法裡的（副本一～六）清單沒有也收；其他的要玩家先放進來一次 */
     @Override
     boolean collectNewKind(String key) {
         return defaultSlots.containsKey(key);
@@ -253,19 +255,19 @@ final class MaterialKind extends VaultKind {
 
     @Override
     List<String> tabLore() {
-        return List.of("§7副本一～四的素材撿到就收進來", "§7副本五～七：點身上的素材放進來一次，之後撿到就收", "§7每個分流都是同一個倉庫");
+        return List.of("§7副本一～六的素材撿到就收進來", "§7副本七：點身上的素材放進來一次，之後撿到就收", "§7每個分流都是同一個倉庫");
     }
 
     @Override
     List<String> helpLore() {
-        return List.of("§7副本一～四的素材撿到就收進來", "§7副本五～七：點身上的素材放進來一次，之後撿到就收",
+        return List.of("§7副本一～六的素材撿到就收進來", "§7副本七：點身上的素材放進來一次，之後撿到就收",
                 "§7F 鍵可以把素材搬到別的格子", "§7容量看 VIP 階級（VIP 以上才能用）", "§7鍛造、兌換要先取出來放在身上",
                 "§7每個分流都能存取同一個倉庫");
     }
 
     @Override
     List<String> toggleLore() {
-        return List.of("§7撿到副本素材時直接收進倉庫", "§7副本五～七要先點身上的素材放進來一次", "§7單一種可以在格子上 Shift＋右鍵關掉");
+        return List.of("§7撿到副本素材時直接收進倉庫", "§7副本七要先點身上的素材放進來一次", "§7單一種可以在格子上 Shift＋右鍵關掉");
     }
 
     @Override
@@ -283,7 +285,7 @@ final class MaterialKind extends VaultKind {
         return Message.MESSAGE__MATERIAL_HINT;
     }
 
-    /** 副本五～七移除後就不再自動收，要再放進來一次 */
+    /** 副本七移除後就不再自動收，要再放進來一次 */
     @Override
     Message removedMessage(String key) {
         return collectNewKind(key) ? removed : Message.MESSAGE__MATERIAL_REMOVED_MANUAL;

@@ -124,9 +124,12 @@ public class VaultRepository {
             statement.setString(1, owner.toString());
             try (ResultSet resultSet = statement.executeQuery()) {
                 while (resultSet.next()) {
+                    String material = resultSet.getString(1);
+                    long amount = resultSet.getLong(2);
+                    boolean autoCollect = resultSet.getInt(3) != 0;
+                    // wasNull 只看最後讀的那一欄，要緊接在 slot 後面問
                     int slot = resultSet.getInt(4);
-                    rows.add(new Row(resultSet.getString(1), resultSet.getLong(2), resultSet.getInt(3) != 0,
-                            resultSet.wasNull() ? null : slot));
+                    rows.add(new Row(material, amount, autoCollect, resultSet.wasNull() ? null : slot));
                 }
             }
         }

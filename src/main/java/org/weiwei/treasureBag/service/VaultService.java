@@ -15,6 +15,7 @@ import org.bukkit.event.Cancellable;
 import org.bukkit.event.block.BlockDropItemEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
@@ -69,6 +70,11 @@ public final class VaultService {
     private final Map<UUID, Long> lastAction = new HashMap<>();
     /** 這次開機已經說明過自動收集的玩家 */
     private final Set<UUID> hinted = new HashSet<>();
+    /**
+     * 在倉庫畫面按過 F 的玩家：客戶端會先把格子畫到副手，事件取消後伺服器只重送箱子介面那份（沒有副手），
+     * 要等回到自己的背包畫面（沒開箱子）時 updateInventory 才會連副手一起重送，見 {@link #afterClose}
+     */
+    private static final Set<UUID> OFFHAND_RESYNC = new HashSet<>();
     private BukkitTask flushTask;
 
     private VaultService(VaultKind kind) {
@@ -155,6 +161,7 @@ public final class VaultService {
 
     public void quit(Player player) {
         UUID id = player.getUniqueId();
+        OFFHAND_RESYNC.remove(id);
         views.remove(id);
         lastAction.remove(id);
         VaultAccount account = accounts.remove(id);
@@ -471,6 +478,7 @@ public final class VaultService {
      */
     public void click(Player player, InventoryClickEvent event) {
         event.setCancelled(true);
+        if (event.getClick() == ClickType.SWAP_OFFHAND) OFFHAND_RESYNC.add(player.getUniqueId());
         View view = views.get(player.getUniqueId());
         if (view == null || event.getView().getTopInventory() != view.inventory) return;
 
@@ -479,7 +487,8 @@ public final class VaultService {
 
         if (rawSlot >= view.inventory.getSize()) {
             // 點身上的物品：整疊存進倉庫（新種類順便加進清單）
-            if (!view.readOnly && event.getClickedInventory() instanceof PlayerInventory) {
+            // F 是搬位置的鍵，按在身上不算存入
+            if (!view.readOnly && event.getClickedInventory() instanceof PlayerInventory && event.getClick() != ClickType.SWAP_OFFHAND) {
                 depositSlot(player, view, event.getSlot());
             }
             return;
@@ -537,8 +546,6 @@ public final class VaultService {
      */
     private void arrange(Player player, View view, int rawSlot, ClickType click) {
         VaultAccount account = view.account;
-        // 客戶端按 F 會先把格子裡的東西畫到副手，事件取消後下一個 tick 重送身上物品，免得副手留著假的圖示
-        if (click == ClickType.SWAP_OFFHAND) Bukkit.getScheduler().runTask(Main.getInst(), player::updateInventory);
         VaultLayout.Result layout = account.layout();
         int target = view.page * VaultMenu.PAGE_SIZE + rawSlot;
         if (view.holding == null) {
@@ -594,6 +601,19 @@ public final class VaultService {
                 Message.sendPrefix(now, Message.MESSAGE__ERROR, "無法搬移");
                 refresh(account);
             });
+        });
+    }
+
+    /**
+     * 任何介面關掉時（listener 呼叫）：在倉庫按過 F 的玩家，下一個 tick 回到自己的背包畫面了就重送身上物品（含副手），
+     * 還開著別的介面（從分頁切到背包、另一個倉庫）就等下一次關掉
+     */
+    public static void afterClose(Player player) {
+        UUID id = player.getUniqueId();
+        if (!OFFHAND_RESYNC.contains(id)) return;
+        Bukkit.getScheduler().runTask(Main.getInst(), () -> {
+            if (!player.isOnline() || player.getOpenInventory().getType() != InventoryType.CRAFTING) return;
+            if (OFFHAND_RESYNC.remove(id)) player.updateInventory();
         });
     }
 

@@ -312,29 +312,24 @@ public class VaultRepository {
     }
 
     /**
-     * 存畫面上的位置（副本素材倉庫），一筆交易；沒有那一列（剛撿到、增加還沒送到）就建立一列數量 0 的，
-     * 之後送到的增加照常 amount = amount + ?
+     * 存畫面上的位置（副本素材倉庫），一筆交易；只改已經有的列。
+     * 新種類的那一列由排在前面的增加建立（呼叫端先 flush）；沒有那一列就略過（增加還沒寫進去，下次讀取再算），
+     * 不能自己建：按 Q 刪掉的種類會被一筆晚到的搬移救回清單
      */
     public void setSlots(UUID owner, Map<String, Integer> slots) {
         if (slots.isEmpty()) return;
         try (Connection connection = connection()) {
             try {
                 connection.setAutoCommit(false);
-                for (Map.Entry<String, Integer> entry : slots.entrySet()) {
-                    try (PreparedStatement update = connection.prepareStatement(
-                            "UPDATE " + table + " SET slot = ? WHERE player_uuid = ? AND material = ?")) {
+                try (PreparedStatement update = connection.prepareStatement(
+                        "UPDATE " + table + " SET slot = ? WHERE player_uuid = ? AND material = ?")) {
+                    for (Map.Entry<String, Integer> entry : slots.entrySet()) {
                         update.setInt(1, entry.getValue());
                         update.setString(2, owner.toString());
                         update.setString(3, entry.getKey());
-                        if (update.executeUpdate() > 0) continue;
+                        update.addBatch();
                     }
-                    try (PreparedStatement insert = connection.prepareStatement(
-                            "INSERT INTO " + table + " (player_uuid, material, amount, auto_collect, slot) VALUES (?, ?, 0, 1, ?)")) {
-                        insert.setString(1, owner.toString());
-                        insert.setString(2, entry.getKey());
-                        insert.setInt(3, entry.getValue());
-                        insert.executeUpdate();
-                    }
+                    update.executeBatch();
                 }
                 connection.commit();
             } catch (SQLException e) {

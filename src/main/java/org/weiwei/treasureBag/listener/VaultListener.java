@@ -77,6 +77,7 @@ public class VaultListener implements Listener {
     @EventHandler
     public void onInventoryClose(InventoryCloseEvent event) {
         if (!(event.getPlayer() instanceof Player player)) return;
+        VaultService.afterClose(player);
         VaultService service = serviceOf(event.getInventory());
         if (service != null) service.close(player, event.getInventory());
     }

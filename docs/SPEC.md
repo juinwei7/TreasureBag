@@ -48,7 +48,7 @@
 - 新增 `VaultLayout`：不碰 Bukkit 的純計算（照 `OverflowLayout`），配 JUnit 測試。輸入「每種素材已存的位置（可能沒有）」「預設排法」「開始找空格的位置（預設排法排數 × 9）」「格數 90」，輸出「位置 → 代號」與「新算出來、要存的位置」；搬移（移到空格、互換）也在這裡算。
 - `VaultKind.collectNewKinds()` 改成看代號 `collectNewKind(key)`：礦物一律 false（照舊）；副本素材＝代號在預設排法裡。`VaultService` 用到的三處（自動收集判斷、一鍵存入、管理員補發）跟著改：一鍵存入照收 ITEMS 全部（玩家自己的動作）；管理員補發加進清單、自動收集開著。
 - `VaultAccount.Entry` 加 `Integer slot`（null＝還沒有位置）；讀取時從資料庫帶進來。
-- 存位置：`VaultStorage.setSlots()` → `VaultRepository.setSlots()`，走 `BagStorage.enqueue`，一筆交易逐種 `UPDATE … SET slot = ?`；那一列還不存在（剛撿到、還沒送出的新種類）就 `INSERT`（amount 0，照 `setAutoCollect()` 的寫法），之後送出的增加照常 `amount = amount + ?`。三個時機：
+- 存位置：`VaultStorage.setSlots()` → `VaultRepository.setSlots()`，走 `BagStorage.enqueue`，一筆交易逐種 `UPDATE … SET slot = ?`，只改已經有的列：新種類的那一列由排在前面的增加建立（存之前先 `flush()`），沒有那一列（增加還沒寫進去）就略過、下次讀取再算。不自己 `INSERT`：按 Q 刪掉的種類會被一筆晚到的搬移救回清單（審查抓到）。三個時機：
   1. 搬：存動到的一或兩種。
   2. 新種類進清單（撿到、存入、管理員補發）：算好位置、存起來。
   3. 主人讀倉庫時有沒位置的種類（升級前就存的、別台舊版 jar 加的）：算好一次存起來。管理員唯讀查看只算不存。
@@ -82,7 +82,8 @@ MATERIAL:
 
 - 拿起、放下只有音效；搬失敗用既有的 `MESSAGE__ERROR`（「無法搬移」）。
 - 新增 `MATERIAL_REMOVED_MANUAL`：副本五～七按 Q 移除時說「要再點身上的素材放進來一次，才會撿到就收」（原本的 `MATERIAL_REMOVED` 寫「之後撿到會再收進來」，只用在副本一～四）。新鍵由 jar 內建值自動補上，各分流的 Message.yml 不用改。
-- 客戶端按 F 會先把格子畫到副手，事件取消後下一個 tick `updateInventory()` 重送身上物品。
+- 客戶端按 F 會先把格子畫到副手，事件取消後伺服器只重送箱子介面那份（沒有副手）。在倉庫按過 F 的玩家記下來，任何介面關掉後下一個 tick、回到自己的背包畫面時 `updateInventory()`（那時連副手一起重送）；還開著別的介面就等下一次關掉。
+- F 按在身上那排不算存入（原本身上那排任何點法都會整疊存入）。
 
 ### 測試
 

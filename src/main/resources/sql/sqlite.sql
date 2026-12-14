@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS `player_ore`
     material       VARCHAR(64) NOT NULL,
     amount         BIGINT      NOT NULL DEFAULT 0,
     auto_collect   INT         NOT NULL DEFAULT 1,
+    slot           INT,
     PRIMARY KEY (player_uuid, material)
 );
 
@@ -70,13 +71,14 @@ CREATE TABLE IF NOT EXISTS `player_ore_setting`
     collect_all    INT         NOT NULL DEFAULT 0
 );
 
--- player_material：與 MySQL 版相同。副本素材倉庫（每人每種素材一列，material 放 MythicMobs 物品代號、amount 是件數），加減規則同 player_ore
+-- player_material：與 MySQL 版相同。副本素材倉庫（每人每種素材一列，material 放 MythicMobs 物品代號、amount 是件數），加減規則同 player_ore；slot 是畫面上的位置
 CREATE TABLE IF NOT EXISTS `player_material`
 (
     player_uuid    VARCHAR(64) NOT NULL,
     material       VARCHAR(64) NOT NULL,
     amount         BIGINT      NOT NULL DEFAULT 0,
     auto_collect   INT         NOT NULL DEFAULT 1,
+    slot           INT,
     PRIMARY KEY (player_uuid, material)
 );
 

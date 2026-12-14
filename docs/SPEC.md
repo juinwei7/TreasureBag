@@ -80,7 +80,9 @@ MATERIAL:
 
 ### 訊息（Message.yml）
 
-不加新鍵：拿起、放下只有音效；搬失敗用既有的 `MESSAGE__ERROR`（「無法搬移」）。
+- 拿起、放下只有音效；搬失敗用既有的 `MESSAGE__ERROR`（「無法搬移」）。
+- 新增 `MATERIAL_REMOVED_MANUAL`：副本五～七按 Q 移除時說「要再點身上的素材放進來一次，才會撿到就收」（原本的 `MATERIAL_REMOVED` 寫「之後撿到會再收進來」，只用在副本一～四）。新鍵由 jar 內建值自動補上，各分流的 Message.yml 不用改。
+- 客戶端按 F 會先把格子畫到副手，事件取消後下一個 tick `updateInventory()` 重送身上物品。
 
 ### 測試
 

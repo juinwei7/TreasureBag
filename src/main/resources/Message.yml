@@ -80,6 +80,7 @@ MESSAGE:
   MATERIAL_DEPOSITED: '§a存進副本素材倉庫 §f{0} §a個'
   MATERIAL_FORBIDDEN: '§c副本素材倉庫只收副本素材'
   MATERIAL_REMOVED: '§7已從副本素材倉庫清單移除（之後撿到會再收進來）'
+  MATERIAL_REMOVED_MANUAL: '§7已從副本素材倉庫清單移除（副本五～七要再點身上的素材放進來一次，才會撿到就收）'
   MATERIAL_VIP_ONLY: '§c副本素材倉庫限 VIP 以上使用'
   MATERIAL_HINT: '§7撿到的副本素材會直接收進 §f副本素材倉庫§7，鍛造、兌換前先用 §e/bag material §7或背包右下角的分頁取出；不想自動收可以在倉庫裡關掉'
   MATERIAL_UNKNOWN_ITEM: '§c副本素材倉庫不收 {0}（要用 MythicMobs 物品代號，而且要列在 Config.yml 的 MATERIAL.ITEMS）'

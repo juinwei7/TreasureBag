@@ -15,7 +15,8 @@ import java.util.List;
  * 倉庫的畫面（礦物倉庫、副本素材倉庫共用）：跟背包同一張背景（U+E0A0），內容區每種物品一格、數量寫在說明裡
  * <p>
  * 控制列：45 一鍵存入、46 自動收集總開關（礦物倉庫右鍵切換收集時機）、47～51 背包頁籤（點了回背包）、52 礦物倉庫分頁、53 副本素材分頁。
- * 目前這個倉庫的分頁說明裡寫容量與種類，多於 45 種時點它翻頁；點另一個倉庫的分頁切過去。
+ * 目前這個倉庫的分頁說明裡寫容量與種類，點它翻頁（礦物倉庫多於 45 種才有第二頁，副本素材倉庫固定兩頁）；點另一個倉庫的分頁切過去。
+ * 礦物倉庫照清單順序一格一格排；副本素材倉庫照 {@link VaultLayout} 算出的位置放，玩家可以按 F 搬。
  */
 final class VaultMenu {
 
@@ -29,7 +30,7 @@ final class VaultMenu {
     }
 
     static int maxPage(VaultAccount account) {
-        return maxPage(account.visible().size());
+        return account.kind.freeLayout() ? VaultLayout.PAGES : maxPage(account.visible().size());
     }
 
     private static int maxPage(int kinds) {
@@ -40,21 +41,34 @@ final class VaultMenu {
      * 內容區第 slot 格是哪種物品的鍵；空格回傳 null
      */
     static String keyAt(VaultAccount account, int page, int slot) {
-        List<String> visible = account.visible();
+        if (slot < 0 || slot >= PAGE_SIZE) return null;
         int index = page * PAGE_SIZE + slot;
-        return slot >= 0 && slot < PAGE_SIZE && index < visible.size() ? visible.get(index) : null;
+        if (account.kind.freeLayout()) return account.layout().keyAt(index);
+        List<String> visible = account.visible();
+        return index < visible.size() ? visible.get(index) : null;
     }
 
-    static void fill(Inventory inventory, Player viewer, VaultAccount account, int page, boolean readOnly) {
+    /**
+     * @param holding 按 F 拿起、正在搬的鍵；null 表示沒在搬
+     */
+    static void fill(Inventory inventory, Player viewer, VaultAccount account, int page, boolean readOnly, String holding) {
         for (int slot = 0; slot < inventory.getSize(); slot++) inventory.setItem(slot, null);
 
         VaultKind kind = account.kind;
         List<String> visible = account.visible();
-        for (int slot = 0; slot < PAGE_SIZE; slot++) {
-            int index = page * PAGE_SIZE + slot;
-            if (index >= visible.size()) break;
-            String key = visible.get(index);
-            inventory.setItem(slot, entry(kind, key, account.entries.get(key), readOnly));
+        if (kind.freeLayout()) {
+            VaultLayout.Result layout = account.layout();
+            for (int slot = 0; slot < PAGE_SIZE; slot++) {
+                String key = layout.keyAt(page * PAGE_SIZE + slot);
+                if (key != null) inventory.setItem(slot, entry(kind, key, account.entries.get(key), readOnly, key.equals(holding)));
+            }
+        } else {
+            for (int slot = 0; slot < PAGE_SIZE; slot++) {
+                int index = page * PAGE_SIZE + slot;
+                if (index >= visible.size()) break;
+                String key = visible.get(index);
+                inventory.setItem(slot, entry(kind, key, account.entries.get(key), readOnly, false));
+            }
         }
 
         if (!readOnly) {
@@ -111,7 +125,7 @@ final class VaultMenu {
         lore.add("§7種類 §f" + kinds);
         lore.add("§7自動收集 " + (account.enabled ? "§a開" : "§8關"));
         if (kind.collectAllOption()) lore.add(timingLine(account.collectAll));
-        int maxPage = maxPage(kinds);
+        int maxPage = maxPage(account);
         if (maxPage > 1) {
             lore.add("§7第 §f" + (page + 1) + "§7/§f" + maxPage + " §7頁");
             lore.add("§e左鍵 §7下一頁　§e右鍵 §7上一頁");
@@ -122,7 +136,7 @@ final class VaultMenu {
         return ItemManage.createItem(Material.PAPER, "§f" + kind.label, lore, kind.tabCmd + 1);
     }
 
-    private static ItemStack entry(VaultKind kind, String key, VaultAccount.Entry entry, boolean readOnly) {
+    private static ItemStack entry(VaultKind kind, String key, VaultAccount.Entry entry, boolean readOnly, boolean holding) {
         ItemStack item = kind.icon(key);
         if (item == null) item = missing(key);
         ItemMeta meta = item.getItemMeta();
@@ -130,6 +144,12 @@ final class VaultMenu {
 
         // 副本素材保留原本的說明（所屬副本等），接在後面
         List<String> lore = new ArrayList<>();
+        if (holding) {
+            meta.setEnchantmentGlintOverride(true);
+            lore.add("§e搬移中：點想放的格子");
+            lore.add("§7點這格取消");
+            lore.add("");
+        }
         if (meta.hasLore() && meta.getLore() != null) {
             lore.addAll(meta.getLore());
             lore.add("");
@@ -142,6 +162,7 @@ final class VaultMenu {
             lore.add("§eShift＋左鍵 §7取出到身上放滿");
             lore.add("§e右鍵 §7存入身上所有這種物品");
             lore.add("§eShift＋右鍵 §7開關自動收集");
+            if (kind.freeLayout()) lore.add("§eF 鍵 §7搬到別的格子");
             if (entry.amount == 0) lore.add("§eQ §7從清單移除");
         }
         meta.setLore(lore);

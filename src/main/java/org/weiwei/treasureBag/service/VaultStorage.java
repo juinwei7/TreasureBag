@@ -89,8 +89,8 @@ final class VaultStorage {
             account.rows().forEach(row -> rows.put(row.material(), row));
             Map<String, Long> waiting = unsaved.get(owner);
             if (waiting != null) {
-                waiting.forEach((material, amount) -> rows.merge(material, new VaultRepository.Row(material, amount, true),
-                        (old, add) -> new VaultRepository.Row(material, old.amount() + add.amount(), old.autoCollect())));
+                waiting.forEach((material, amount) -> rows.merge(material, new VaultRepository.Row(material, amount, true, null),
+                        (old, add) -> new VaultRepository.Row(material, old.amount() + add.amount(), old.autoCollect(), old.slot())));
             }
             return new Loaded(account.enabled(), account.collectAll(), account.space(), rows);
         });
@@ -167,6 +167,14 @@ final class VaultStorage {
     CompletableFuture<Void> setAutoCollect(UUID owner, String material, boolean auto) {
         return BagStorage.enqueue(owner, () -> {
             repository.setAutoCollect(owner, material, auto);
+            return null;
+        });
+    }
+
+    CompletableFuture<Void> setSlots(UUID owner, Map<String, Integer> slots) {
+        Map<String, Integer> copy = new LinkedHashMap<>(slots);
+        return BagStorage.enqueue(owner, () -> {
+            repository.setSlots(owner, copy);
             return null;
         });
     }

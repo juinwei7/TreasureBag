@@ -132,7 +132,13 @@ final class OreKind extends VaultKind {
     // ---------- 規則 ----------
 
     @Override
-    boolean collectNewKinds() {
+    boolean collectNewKind(String key) {
+        return false;
+    }
+
+    /** 礦物倉庫只收玩家自己放進清單的（補發的也不自動收，玩家自己決定） */
+    @Override
+    boolean depositNewKinds() {
         return false;
     }
 

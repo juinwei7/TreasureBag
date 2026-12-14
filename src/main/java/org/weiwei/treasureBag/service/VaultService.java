@@ -13,6 +13,7 @@ import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.block.BlockDropItemEvent;
+import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -97,6 +98,8 @@ public final class VaultService {
         final boolean readOnly;
         final Inventory inventory;
         int page;
+        /** 按 F 拿起、正在搬的鍵（副本素材倉庫）；只存在這次打開的畫面 */
+        String holding;
 
         View(VaultAccount account, boolean readOnly, Inventory inventory) {
             this.account = account;
@@ -253,7 +256,7 @@ public final class VaultService {
         boolean isOwner = player.getUniqueId().equals(account.owner);
         CustomGui gui = new CustomGui(kind.guiType, player, VaultMenu.title(kind, player, ownerName, isOwner));
         View view = new View(account, readOnly, gui.getInventory());
-        VaultMenu.fill(view.inventory, player, account, 0, readOnly);
+        VaultMenu.fill(view.inventory, player, account, 0, readOnly, null);
         // 先開畫面再登記：開新畫面會觸發舊畫面的關閉事件，那時候不能把新的登記清掉
         player.openInventory(view.inventory);
         views.put(player.getUniqueId(), view);
@@ -261,7 +264,7 @@ public final class VaultService {
 
     private void render(Player viewer, View view) {
         view.page = Math.max(0, Math.min(view.page, VaultMenu.maxPage(view.account) - 1));
-        VaultMenu.fill(view.inventory, viewer, view.account, view.page, view.readOnly);
+        VaultMenu.fill(view.inventory, viewer, view.account, view.page, view.readOnly, view.holding);
     }
 
     private void refreshViews(VaultAccount account) {
@@ -291,6 +294,7 @@ public final class VaultService {
         if (account.afterReload != null) return;
         flush(account);
         account.afterReload = new HashMap<>();
+        account.slotsDuringLoad.clear();
         UUID owner = account.owner;
         storage.load(owner, kind.defaultList()).whenComplete((result, error) -> BagStorage.runSync(() -> {
             Map<String, Long> sent = account.afterReload;
@@ -303,6 +307,7 @@ public final class VaultService {
                 return;
             }
             account.apply(result, sent);
+            settleSlots(account);
             waiting.forEach(callback -> callback.accept(true));
             refreshViews(account);
         }));
@@ -400,6 +405,7 @@ public final class VaultService {
         }
 
         String key = kind.key(stack);
+        boolean newKind = !account.entries.containsKey(key);
         event.setCancelled(true);
         if (store >= amount) {
             // 撿起的動畫與音效（客戶端收到這個封包才會播）
@@ -412,19 +418,20 @@ public final class VaultService {
         }
         account.add(key, store, true);
         account.pending.merge(key, (long) store, Long::sum);
+        if (newKind) settleSlots(account);
         player.sendActionBar(storedBar(Map.of(key, (long) store)));
         if (kind.collectHint() != null && hinted.add(player.getUniqueId())) Message.sendPrefix(player, kind.collectHint());
         refreshViews(account);
     }
 
     /**
-     * 這堆物品要不要收：倉庫收這種東西，而且清單裡這種有開自動收集（清單沒有的看 {@link VaultKind#collectNewKinds}）
+     * 這堆物品要不要收：倉庫收這種東西，而且清單裡這種有開自動收集（清單沒有的看 {@link VaultKind#collectNewKind}）
      */
     private boolean collectable(VaultAccount account, ItemStack stack) {
         String key = kind.key(stack);
         if (key == null) return false;
         VaultAccount.Entry entry = account.entries.get(key);
-        return entry != null ? entry.auto : kind.collectNewKinds();
+        return entry != null ? entry.auto : kind.collectNewKind(key);
     }
 
     private void notifyFull(Player player, VaultAccount account) {
@@ -459,7 +466,8 @@ public final class VaultService {
     // ---------- 介面操作 ----------
 
     /**
-     * 倉庫畫面上的點擊（listener 已確認是這種倉庫的畫面）：一律取消，照點的位置處理
+     * 倉庫畫面上的點擊（listener 已確認是這種倉庫的畫面）：一律取消，照點的位置處理；
+     * 副本素材倉庫按 F 拿起、再點一格放下（拿著的時候點內容區只會放下）
      */
     public void click(Player player, InventoryClickEvent event) {
         event.setCancelled(true);
@@ -479,6 +487,10 @@ public final class VaultService {
 
         if (rawSlot < VaultMenu.PAGE_SIZE) {
             if (view.readOnly) return;
+            if (kind.freeLayout() && (view.holding != null || event.getClick() == ClickType.SWAP_OFFHAND)) {
+                arrange(player, view, rawSlot, event.getClick());
+                return;
+            }
             String key = VaultMenu.keyAt(view.account, view.page, rawSlot);
             if (key == null) return;
             switch (event.getClick()) {
@@ -518,6 +530,71 @@ public final class VaultService {
                 if (other != this && rawSlot == other.kind.tabSlot) other.openFromTab(player);
             }
         }
+    }
+
+    /**
+     * F 鍵搬位置（副本素材倉庫）：沒拿著就拿起這格；拿著就放到這格（空的移過去、有別種就互換），點原本那格是取消
+     */
+    private void arrange(Player player, View view, int rawSlot, ClickType click) {
+        VaultAccount account = view.account;
+        // 客戶端按 F 會先把格子裡的東西畫到副手，事件取消後下一個 tick 重送身上物品，免得副手留著假的圖示
+        if (click == ClickType.SWAP_OFFHAND) Bukkit.getScheduler().runTask(Main.getInst(), player::updateInventory);
+        VaultLayout.Result layout = account.layout();
+        int target = view.page * VaultMenu.PAGE_SIZE + rawSlot;
+        if (view.holding == null) {
+            String key = layout.keyAt(target);
+            if (key == null) return;
+            view.holding = key;
+            player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 0.6f, 1.5f);
+            render(player, view);
+            return;
+        }
+        if (!click.isMouseClick() && click != ClickType.SWAP_OFFHAND) return;
+
+        String key = view.holding;
+        view.holding = null;
+        Map<String, Integer> changes = VaultLayout.move(layout, key, target);
+        if (changes.isEmpty()) {
+            // 點原本那格（取消），或拿著的這段時間被移出清單了
+            render(player, view);
+            return;
+        }
+        changes.forEach((changed, slot) -> account.entries.get(changed).slot = slot);
+        saveSlots(account, changes, player.getUniqueId());
+        player.playSound(player.getLocation(), Sound.ENTITY_ITEM_FRAME_ADD_ITEM, 0.6f, 1.2f);
+        refreshViews(account);
+    }
+
+    /**
+     * 清單裡還沒有位置的種類（新收進來的、升級前就存的、別台舊版加的）算好位置存起來，之後就不會跳動；
+     * 只替這台在線的主人存（管理員查看別台的玩家只算不存）
+     */
+    private void settleSlots(VaultAccount account) {
+        if (!kind.freeLayout() || !account.loaded || accounts.get(account.owner) != account) return;
+        Map<String, Integer> assigned = account.layout().assigned();
+        if (assigned.isEmpty()) return;
+        assigned.forEach((key, slot) -> account.entries.get(key).slot = slot);
+        saveSlots(account, assigned, null);
+    }
+
+    /**
+     * 存位置：先把還沒送出的自動收集送出去（新種類資料庫才有那一列）
+     *
+     * @param notify 存失敗要告訴誰並重讀（搬的人）；null 不說，下次讀取會再算一次
+     */
+    private void saveSlots(VaultAccount account, Map<String, Integer> slots, UUID notify) {
+        account.slotsChanged(slots);
+        flush(account);
+        storage.setSlots(account.owner, slots).whenComplete((ignored, error) -> {
+            if (error == null) return;
+            BagStorage.runSync(() -> {
+                BagStorage.logSevere("無法存" + kind.label + "位置: " + account.owner + " " + slots, error);
+                Player now = notify == null ? null : Bukkit.getPlayer(notify);
+                if (now == null) return;
+                Message.sendPrefix(now, Message.MESSAGE__ERROR, "無法搬移");
+                refresh(account);
+            });
+        });
     }
 
     /**
@@ -593,6 +670,7 @@ public final class VaultService {
         account.sent(Map.of(key, amount));
         storage.add(new VaultRepository.Change(account.owner, viewer, viewerName, kind.repository.sourceReturn,
                 Map.of(key, amount), true, true));
+        settleSlots(account);
     }
 
     /**
@@ -622,13 +700,13 @@ public final class VaultService {
     }
 
     /**
-     * 一鍵存入：身上第 10～36 格（不含快捷列）清單裡有的種類（副本素材是全部素材）存進去
+     * 一鍵存入：身上第 10～36 格（不含快捷列）清單裡有的種類（副本素材是 ITEMS 全部，新種類加進清單）存進去
      */
     private void depositAll(Player player, View view) {
         VaultAccount account = view.account;
         Map<String, Long> moved = takeFromInventory(player, account, 9, 36, item -> {
             String key = kind.key(item);
-            return key != null && (account.entries.containsKey(key) || kind.collectNewKinds());
+            return key != null && (account.entries.containsKey(key) || kind.depositNewKinds());
         });
         finishDeposit(player, view, moved);
     }
@@ -697,6 +775,7 @@ public final class VaultService {
         account.sent(moved);
         storage.add(new VaultRepository.Change(account.owner, player.getUniqueId(), player.getName(),
                 kind.repository.sourceDeposit, moved, true, true));
+        settleSlots(account);
 
         long total = moved.values().stream().mapToLong(Long::longValue).sum();
         player.playSound(player.getLocation(), Sound.ENTITY_ITEM_PICKUP, 0.6f, 1.2f);
@@ -745,7 +824,7 @@ public final class VaultService {
             }
             VaultAccount.Entry current = account.entries.get(key);
             if (current != null && current.amount == 0) account.entries.remove(key);
-            if (now != null) Message.sendPrefix(now, kind.removed);
+            if (now != null) Message.sendPrefix(now, kind.removedMessage(key));
             refreshViews(account);
         }));
     }
@@ -795,16 +874,20 @@ public final class VaultService {
         UUID viewer = sender instanceof Player player ? player.getUniqueId() : null;
         resolve(targetName).whenComplete((target, error) -> BagStorage.runSync(() -> {
             if (!checkTarget(sender, targetName, target, error)) return;
-            // 新種類：礦物倉庫補發的不自動收（玩家自己決定），副本素材本來就是撿到全收
-            boolean autoForNew = kind.collectNewKinds();
+            // 新種類：礦物倉庫補發的不自動收（玩家自己決定），副本素材補發的加進清單、撿到就收
+            boolean autoForNew = kind.depositNewKinds();
             VaultAccount account = accounts.get(target.uuid());
             if (account != null) {
                 account.add(key, amount, autoForNew);
                 account.sent(Map.of(key, amount));
-                refreshViews(account);
             }
             storage.add(new VaultRepository.Change(target.uuid(), viewer, sender.getName(), kind.repository.sourceAdmin,
                     Map.of(key, amount), autoForNew, true));
+            if (account != null) {
+                // 排在補發之後存位置，新種類資料庫已經有那一列
+                settleSlots(account);
+                refreshViews(account);
+            }
             Message.sendPrefix(sender, kind.adminAdded, target.name(), key, amount);
         }));
     }

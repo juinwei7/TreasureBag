@@ -50,8 +50,10 @@ public class VaultRepository {
 
     /**
      * 倉庫裡的一種物品
+     *
+     * @param slot 畫面上的位置（副本素材倉庫；null＝還沒有位置）
      */
-    public record Row(String material, long amount, boolean autoCollect) {
+    public record Row(String material, long amount, boolean autoCollect, Integer slot) {
     }
 
     /**
@@ -118,11 +120,13 @@ public class VaultRepository {
 
         List<Row> rows = new ArrayList<>();
         try (PreparedStatement statement = connection.prepareStatement(
-                "SELECT material, amount, auto_collect FROM " + table + " WHERE player_uuid = ?")) {
+                "SELECT material, amount, auto_collect, slot FROM " + table + " WHERE player_uuid = ?")) {
             statement.setString(1, owner.toString());
             try (ResultSet resultSet = statement.executeQuery()) {
                 while (resultSet.next()) {
-                    rows.add(new Row(resultSet.getString(1), resultSet.getLong(2), resultSet.getInt(3) != 0));
+                    int slot = resultSet.getInt(4);
+                    rows.add(new Row(resultSet.getString(1), resultSet.getLong(2), resultSet.getInt(3) != 0,
+                            resultSet.wasNull() ? null : slot));
                 }
             }
         }
@@ -301,6 +305,43 @@ public class VaultRepository {
             }
         } catch (SQLException e) {
             throw new IllegalStateException("無法更新倉庫自動收集 " + table + ": " + owner + " " + material, e);
+        }
+    }
+
+    /**
+     * 存畫面上的位置（副本素材倉庫），一筆交易；沒有那一列（剛撿到、增加還沒送到）就建立一列數量 0 的，
+     * 之後送到的增加照常 amount = amount + ?
+     */
+    public void setSlots(UUID owner, Map<String, Integer> slots) {
+        if (slots.isEmpty()) return;
+        try (Connection connection = connection()) {
+            try {
+                connection.setAutoCommit(false);
+                for (Map.Entry<String, Integer> entry : slots.entrySet()) {
+                    try (PreparedStatement update = connection.prepareStatement(
+                            "UPDATE " + table + " SET slot = ? WHERE player_uuid = ? AND material = ?")) {
+                        update.setInt(1, entry.getValue());
+                        update.setString(2, owner.toString());
+                        update.setString(3, entry.getKey());
+                        if (update.executeUpdate() > 0) continue;
+                    }
+                    try (PreparedStatement insert = connection.prepareStatement(
+                            "INSERT INTO " + table + " (player_uuid, material, amount, auto_collect, slot) VALUES (?, ?, 0, 1, ?)")) {
+                        insert.setString(1, owner.toString());
+                        insert.setString(2, entry.getKey());
+                        insert.setInt(3, entry.getValue());
+                        insert.executeUpdate();
+                    }
+                }
+                connection.commit();
+            } catch (SQLException e) {
+                connection.rollback();
+                throw e;
+            } finally {
+                connection.setAutoCommit(true);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("無法存倉庫位置 " + table + ": " + owner + " " + slots, e);
         }
     }
 

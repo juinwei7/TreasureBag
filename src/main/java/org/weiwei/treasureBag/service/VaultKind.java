@@ -141,9 +141,35 @@ public abstract class VaultKind {
     // ---------- 規則 ----------
 
     /**
-     * true：清單裡還沒有的種類撿到也收（第一次收就加進清單、自動收集開著）；false：只收清單裡有開的
+     * 清單裡還沒有的這種物品自動收集時收不收：true＝第一次收就加進清單、自動收集開著；false＝只收清單裡有開的
      */
-    abstract boolean collectNewKinds();
+    abstract boolean collectNewKind(String key);
+
+    /**
+     * 一鍵存入、管理員補發時，清單裡還沒有的種類也收（加進清單、自動收集開著）
+     */
+    abstract boolean depositNewKinds();
+
+    /**
+     * true：畫面固定兩頁、玩家可以搬位置（{@link VaultLayout}）；false：照 {@link #order} 一格一格排、照種類數翻頁
+     */
+    boolean freeLayout() {
+        return false;
+    }
+
+    /**
+     * 預設排法：鍵 → 位置（{@link #freeLayout} 的倉庫才用）
+     */
+    Map<String, Integer> defaultSlots() {
+        return Map.of();
+    }
+
+    /**
+     * 沒有預設格的種類從哪一格開始找空格（{@link #freeLayout} 的倉庫才用）
+     */
+    int layoutStart() {
+        return 0;
+    }
 
     /**
      * 第一次用的玩家一開始的清單
@@ -204,6 +230,13 @@ public abstract class VaultKind {
      */
     Message collectHint() {
         return null;
+    }
+
+    /**
+     * 按 Q 從清單移除後的訊息
+     */
+    Message removedMessage(String key) {
+        return removed;
     }
 
     // ---------- 設定 ----------

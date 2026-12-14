@@ -241,6 +241,8 @@ public class DataBase {
     private static final String[][] ADDED_COLUMNS = {
             {"player_ore_setting", "collect_all", "INT NOT NULL DEFAULT 0"},
             {"player_material_setting", "collect_all", "INT NOT NULL DEFAULT 0"},
+            {"player_ore", "slot", "INT"},
+            {"player_material", "slot", "INT"},
     };
 
     /**

@@ -24,10 +24,13 @@ final class VaultAccount {
     static final class Entry {
         long amount;
         boolean auto;
+        /** 畫面上的位置（副本素材倉庫）；null＝還沒有，見 {@link VaultLayout} */
+        Integer slot;
 
-        Entry(long amount, boolean auto) {
+        Entry(long amount, boolean auto, Integer slot) {
             this.amount = amount;
             this.auto = auto;
+            this.slot = slot;
         }
     }
 
@@ -38,6 +41,8 @@ final class VaultAccount {
     final Map<String, Long> pending = new HashMap<>();
     /** 重新讀取中送出的增加；null 表示沒在讀取 */
     Map<String, Long> afterReload;
+    /** 重新讀取中改的位置；讀到的可能是改之前的，讀完蓋回去 */
+    final Map<String, Integer> slotsDuringLoad = new HashMap<>();
     /** 讀取完要做的事（true＝讀到了） */
     final List<Consumer<Boolean>> waiting = new ArrayList<>();
 
@@ -85,10 +90,21 @@ final class VaultAccount {
     }
 
     /**
+     * 每種放哪一格（{@link VaultKind#freeLayout} 的倉庫）：存過的照存的，沒有的照預設排法或找空格
+     */
+    VaultLayout.Result layout() {
+        Map<String, Integer> saved = new HashMap<>();
+        entries.forEach((key, entry) -> {
+            if (entry.slot != null) saved.put(key, entry.slot);
+        });
+        return VaultLayout.arrange(visible(), saved, kind.defaultSlots(), kind.layoutStart(), VaultLayout.SIZE);
+    }
+
+    /**
      * 這台先加上去（存入、自動收集、退回）
      */
     void add(String key, long amount, boolean autoForNew) {
-        entries.computeIfAbsent(key, k -> new Entry(0, autoForNew)).amount += amount;
+        entries.computeIfAbsent(key, k -> new Entry(0, autoForNew, null)).amount += amount;
     }
 
     /**
@@ -100,16 +116,28 @@ final class VaultAccount {
     }
 
     /**
+     * 改了位置（已排進佇列）：讀取中就記下來，讀完要蓋回去
+     */
+    void slotsChanged(Map<String, Integer> slots) {
+        if (afterReload != null) slotsDuringLoad.putAll(slots);
+    }
+
+    /**
      * 套用讀取結果
      */
     void apply(VaultStorage.Loaded result, Map<String, Long> sentDuringLoad) {
         entries.clear();
         for (VaultRepository.Row row : result.rows().values()) {
             if (!kind.valid(row.material())) continue;
-            entries.put(row.material(), new Entry(row.amount(), row.autoCollect()));
+            entries.put(row.material(), new Entry(row.amount(), row.autoCollect(), row.slot()));
         }
         if (sentDuringLoad != null) sentDuringLoad.forEach((key, amount) -> add(key, amount, true));
         pending.forEach((key, amount) -> add(key, amount, true));
+        slotsDuringLoad.forEach((key, slot) -> {
+            Entry entry = entries.get(key);
+            if (entry != null) entry.slot = slot;
+        });
+        slotsDuringLoad.clear();
         enabled = result.enabled();
         collectAll = result.collectAll();
         space = result.space();
